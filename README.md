@@ -43,9 +43,9 @@ sudo dpkg -r ffmpeg9.0-static               # clean remove
 ```
 
 Upgrading within a branch is a reinstall of the newer `.deb`
-(e.g. `8.1.3` → `8.1.4`). Man pages and presets ship inside the `/opt`
-tree (`man -M /opt/ffmpeg9.0-static/man ffmpeg`); package docs are in
-`/usr/share/doc/ffmpegX.Y-static`.
+(e.g. `8.1.3` → `8.1.4`). Everything — binaries, man pages, docs,
+presets — lives under the one `/opt/ffmpegX.Y-static` root, so a purge
+leaves nothing behind.
 
 ## How to make a build
 

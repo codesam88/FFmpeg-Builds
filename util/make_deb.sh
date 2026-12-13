@@ -97,37 +97,14 @@ done
 
 # Install root inside the package: fixed /opt path per branch so different
 # majors (and any distro ffmpeg) live side-by-side (no Conflicts/Replaces).
-mkdir -p \
-    "$stage/DEBIAN" \
-    "$stage/$optdir/bin" \
-    "$stage/$optdir/man" \
-    "$stage/$optdir/presets" \
-    "$stage/usr/share/doc/${pkg}"
-
-# Binaries.
+# Payload: transplant the tarball tree wholesale under /opt/<pkg>, so the
+# .deb hierarchy matches the tarball by construction (extracting the
+# tarball inside /opt/<pkg> would give the same result).
+mkdir -p "$stage/DEBIAN" "$stage/$optdir"
+cp -a "$src/." "$stage/$optdir/"
 for b in ffmpeg ffprobe ffplay; do
-    cp "$src/bin/$b" "$stage/$optdir/bin/$b"
     chmod 755 "$stage/$optdir/bin/$b"
 done
-
-# Man pages (kept inside /opt next to the binaries: the /usr/share/man
-# filenames would collide between our own per-branch packages).
-if [[ -d "$src/man" ]]; then
-    cp -a "$src/man/." "$stage/$optdir/man/"
-fi
-
-# Documentation (per-package dir, so branches never clash).
-if [[ -d "$src/doc" ]]; then
-    cp -a "$src/doc/." "$stage/usr/share/doc/${pkg}/"
-fi
-if [[ -f "$src/LICENSE.txt" ]]; then
-    cp "$src/LICENSE.txt" "$stage/usr/share/doc/${pkg}/LICENSE.txt"
-fi
-
-# Presets (kept next to the binaries; distro preset dir is left alone).
-if [[ -d "$src/presets" ]]; then
-    cp -a "$src/presets/." "$stage/$optdir/presets/"
-fi
 
 # DEBIAN/control (no Conflicts/Replaces: co-installable with distro
 # ffmpeg and with our other per-branch static packages).
