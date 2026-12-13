@@ -24,6 +24,26 @@ Builds run daily at 12:00 UTC (or GitHubs idea of that time) and are automatical
 For a list of included dependencies check the scripts.d directory.
 Every file corresponds to its respective package.
 
+## Debian packages (.deb)
+
+Each Linux release also ships `ffmpeg-static_<version>_<arch>.deb` files
+(amd64/arm64) built from the same static tarballs. They install under
+`/opt/ffmpeg-static` so they live side-by-side with any distro ffmpeg —
+nothing is overwritten and no system package is removed:
+
+```sh
+sudo dpkg -i ffmpeg-static_<version>_amd64.deb
+/opt/ffmpeg-static/bin/ffmpeg -version   # static build
+ffmpeg -version                            # distro build, untouched
+sudo dpkg -r ffmpeg-static                 # clean remove
+```
+
+Upgrading within a branch is a reinstall of the newer `.deb`
+(e.g. `8.1.3` → `8.1.4`); switching branches is the same command.
+Man pages install to `/usr/share/man`, docs to
+`/usr/share/doc/ffmpeg-static`, presets to
+`/opt/ffmpeg-static/presets`.
+
 ## How to make a build
 
 ### Prerequisites

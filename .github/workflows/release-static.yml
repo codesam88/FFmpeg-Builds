@@ -573,6 +573,18 @@ jobs:
           for f in ffmpeg-n*-static.*.tar.xz; do
             sha256sum "$f" > "$f.sha256"
           done
+      - name: Build .deb packages
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for f in artifacts/ffmpeg-n*-static.*.tar.xz; do
+            ./util/make_deb.sh "$f" artifacts
+          done
+          cd artifacts
+          shopt -s nullglob
+          for f in ffmpeg-static_*.deb; do
+            sha256sum "$f" > "$f.sha256"
+          done
       - name: Generate build info
         id: build_info
         env:
@@ -635,19 +647,20 @@ jobs:
           if [ -z "$TAGNAME" ]; then
             TAGNAME="n${{ steps.asset.outputs.num }}"
           fi
-          ASSET_GLOB="artifacts/ffmpeg-n*-static.*.tar.xz"
-          ASSET_SHA_GLOB="artifacts/ffmpeg-n*-static.*.tar.xz.sha256"
           RELDATE="$(date +'%Y-%m-%d %H:%M')"
           if ! gh release view "$TAGNAME" >/dev/null 2>&1; then
             gh release create "$TAGNAME" --title "ffmpeg-$TAGNAME" --notes "Automated build for $TAGNAME"
           fi
+          shopt -s nullglob
+          upload_files=(artifacts/ffmpeg-n*-static.*.tar.xz artifacts/ffmpeg-n*-static.*.tar.xz.sha256 artifacts/*.deb artifacts/*.deb.sha256 artifacts/build-info.json artifacts/build-info.txt)
           # shellcheck disable=SC2086
-          gh release upload --clobber "$TAGNAME" $ASSET_GLOB $ASSET_SHA_GLOB artifacts/build-info.json artifacts/build-info.txt
+          gh release upload --clobber "$TAGNAME" "${upload_files[@]}"
           # Embed key lines in release notes
           NOTES="Automated build for $TAGNAME"$'\n'
           NOTES+="ffmpeg_tag: $TAGNAME"$'\n'
           NOTES+="ffmpeg_sha: $(python3 -c 'import json;print(json.load(open("artifacts/build-info.json"))["ffmpeg_sha"])')"$'\n'
           NOTES+="fork_base_sha: $(python3 -c 'import json;print(json.load(open("artifacts/build-info.json"))["fork_base_sha"])')"$'\n'
+          NOTES+="Debian package (.deb) included for amd64/arm64; installs under /opt/ffmpeg-static."$'\n'
           gh release edit "$TAGNAME" --notes "$NOTES" || true
           echo "tag_name=${TAGNAME}" >> $GITHUB_OUTPUT
           echo "rel_date=${RELDATE}" >> $GITHUB_OUTPUT
