@@ -71,11 +71,20 @@ if [[ ! -d "$src" ]]; then
     exit 1
 fi
 
-# Branch addin from top-dir suffix matching ^[0-9]+\.[0-9]+$ (Description only).
+# Branch addin from top-dir suffix matching ^[0-9]+\.[0-9]+$ (names the
+# package, so different majors install in parallel).
 branch=""
 suffix="${topdir##*-}"
 if [[ "$suffix" =~ ^[0-9]+\.[0-9]+$ ]]; then
     branch="$suffix"
+fi
+
+if [[ -n "$branch" ]]; then
+    pkg="ffmpeg${branch}-static"      # e.g. ffmpeg8.1-static
+    optdir="opt/${pkg}"               # e.g. opt/ffmpeg8.1-static
+else
+    pkg="ffmpeg-static"
+    optdir="opt/ffmpeg-static"
 fi
 
 # Validate expected layout.
@@ -86,16 +95,14 @@ for req in bin bin/ffmpeg bin/ffprobe bin/ffplay; do
     fi
 done
 
-# Install root inside the package: fixed /opt path so the static build
-# lives side-by-side with any distro ffmpeg (no Conflicts/Replaces).
-optdir="opt/ffmpeg-static"
-
+# Install root inside the package: fixed /opt path per branch so different
+# majors (and any distro ffmpeg) live side-by-side (no Conflicts/Replaces).
 mkdir -p \
     "$stage/DEBIAN" \
     "$stage/$optdir/bin" \
+    "$stage/$optdir/man" \
     "$stage/$optdir/presets" \
-    "$stage/usr/share/man" \
-    "$stage/usr/share/doc/ffmpeg-static"
+    "$stage/usr/share/doc/${pkg}"
 
 # Binaries.
 for b in ffmpeg ffprobe ffplay; do
@@ -103,17 +110,18 @@ for b in ffmpeg ffprobe ffplay; do
     chmod 755 "$stage/$optdir/bin/$b"
 done
 
-# Man pages.
+# Man pages (kept inside /opt next to the binaries: the /usr/share/man
+# filenames would collide between our own per-branch packages).
 if [[ -d "$src/man" ]]; then
-    cp -a "$src/man/." "$stage/usr/share/man/"
+    cp -a "$src/man/." "$stage/$optdir/man/"
 fi
 
-# Documentation.
+# Documentation (per-package dir, so branches never clash).
 if [[ -d "$src/doc" ]]; then
-    cp -a "$src/doc/." "$stage/usr/share/doc/ffmpeg-static/"
+    cp -a "$src/doc/." "$stage/usr/share/doc/${pkg}/"
 fi
 if [[ -f "$src/LICENSE.txt" ]]; then
-    cp "$src/LICENSE.txt" "$stage/usr/share/doc/ffmpeg-static/LICENSE.txt"
+    cp "$src/LICENSE.txt" "$stage/usr/share/doc/${pkg}/LICENSE.txt"
 fi
 
 # Presets (kept next to the binaries; distro preset dir is left alone).
@@ -121,10 +129,11 @@ if [[ -d "$src/presets" ]]; then
     cp -a "$src/presets/." "$stage/$optdir/presets/"
 fi
 
-# DEBIAN/control (no Conflicts/Replaces: co-installable with distro ffmpeg).
-short_desc="Static FFmpeg build (tag ${ver}${branch:+, branch ${branch}})"
+# DEBIAN/control (no Conflicts/Replaces: co-installable with distro
+# ffmpeg and with our other per-branch static packages).
+short_desc="Static FFmpeg ${branch:-master} build (tag ${ver})"
 {
-    echo "Package: ffmpeg-static"
+    echo "Package: ${pkg}"
     echo "Version: ${version}"
     echo "Architecture: ${arch}"
     echo "Maintainer: codesam88 <codesam88@users.noreply.github.com>"
@@ -135,13 +144,14 @@ short_desc="Static FFmpeg build (tag ${ver}${branch:+, branch ${branch}})"
     if [[ -n "$branch" ]]; then
         echo " FFmpeg branch ${branch}."
     fi
-    echo " Installs under /opt/ffmpeg-static, alongside any distro ffmpeg."
-    echo " Invoke as /opt/ffmpeg-static/bin/ffmpeg (ffprobe, ffplay)."
+    echo " Installs under /${optdir}, alongside any distro ffmpeg and"
+    echo " other ffmpegX.Y-static packages."
+    echo " Invoke as /${optdir}/bin/ffmpeg (ffprobe, ffplay)."
 } > "$stage/DEBIAN/control"
 chmod 644 "$stage/DEBIAN/control"
 
 mkdir -p "$outdir"
-outdeb="$outdir/ffmpeg-static_${version}_${arch}.deb"
+outdeb="$outdir/${pkg}_${version}_${arch}.deb"
 dpkg-deb --root-owner-group --build "$stage" "$outdeb"
 
 echo "Built: $outdeb"

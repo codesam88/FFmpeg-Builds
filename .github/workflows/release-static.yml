@@ -582,7 +582,7 @@ jobs:
           done
           cd artifacts
           shopt -s nullglob
-          for f in ffmpeg-static_*.deb; do
+          for f in ffmpeg*-static_*.deb; do
             sha256sum "$f" > "$f.sha256"
           done
       - name: Generate build info
@@ -660,7 +660,7 @@ jobs:
           NOTES+="ffmpeg_tag: $TAGNAME"$'\n'
           NOTES+="ffmpeg_sha: $(python3 -c 'import json;print(json.load(open("artifacts/build-info.json"))["ffmpeg_sha"])')"$'\n'
           NOTES+="fork_base_sha: $(python3 -c 'import json;print(json.load(open("artifacts/build-info.json"))["fork_base_sha"])')"$'\n'
-          NOTES+="Debian package (.deb) included for amd64/arm64; installs under /opt/ffmpeg-static."$'\n'
+          NOTES+="Debian packages (.deb) included for amd64/arm64; per-branch packages (ffmpegX.Y-static) install under /opt/ffmpegX.Y-static."$'\n'
           gh release edit "$TAGNAME" --notes "$NOTES" || true
           echo "tag_name=${TAGNAME}" >> $GITHUB_OUTPUT
           echo "rel_date=${RELDATE}" >> $GITHUB_OUTPUT

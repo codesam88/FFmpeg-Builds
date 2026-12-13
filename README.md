@@ -26,23 +26,26 @@ Every file corresponds to its respective package.
 
 ## Debian packages (.deb)
 
-Each Linux release also ships `ffmpeg-static_<version>_<arch>.deb` files
-(amd64/arm64) built from the same static tarballs. They install under
-`/opt/ffmpeg-static` so they live side-by-side with any distro ffmpeg —
-nothing is overwritten and no system package is removed:
+Each Linux release also ships per-branch `ffmpegX.Y-static_<version>_<arch>.deb`
+files (amd64/arm64) built from the same static tarballs, e.g.
+`ffmpeg9.0-static_9.0.3-20261214_amd64.deb`. Each installs under its own
+`/opt/ffmpegX.Y-static`, so different majors — and any distro ffmpeg —
+all live side-by-side; nothing is overwritten and no system package is
+removed:
 
 ```sh
-sudo dpkg -i ffmpeg-static_<version>_amd64.deb
-/opt/ffmpeg-static/bin/ffmpeg -version   # static build
-ffmpeg -version                            # distro build, untouched
-sudo dpkg -r ffmpeg-static                 # clean remove
+sudo dpkg -i ffmpeg9.0-static_9.0.3-20261214_amd64.deb \
+              ffmpeg8.1-static_8.1.4-20261214_amd64.deb
+/opt/ffmpeg9.0-static/bin/ffmpeg -version   # static 9.0
+/opt/ffmpeg8.1-static/bin/ffmpeg -version   # static 8.1, in parallel
+ffmpeg -version                             # distro build, untouched
+sudo dpkg -r ffmpeg9.0-static               # clean remove
 ```
 
 Upgrading within a branch is a reinstall of the newer `.deb`
-(e.g. `8.1.3` → `8.1.4`); switching branches is the same command.
-Man pages install to `/usr/share/man`, docs to
-`/usr/share/doc/ffmpeg-static`, presets to
-`/opt/ffmpeg-static/presets`.
+(e.g. `8.1.3` → `8.1.4`). Man pages and presets ship inside the `/opt`
+tree (`man -M /opt/ffmpeg9.0-static/man ffmpeg`); package docs are in
+`/usr/share/doc/ffmpegX.Y-static`.
 
 ## How to make a build
 
