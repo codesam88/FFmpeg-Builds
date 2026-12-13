@@ -98,6 +98,10 @@ jobs:
             case "$1" in
               7) echo "7.1" ;;
               8) echo "8.1" ;;
+              # Forward-compat: upstream added addins/9.1.sh and is replacing 9.0
+              # builds with 9.1 (commits dae1f13, 36da811), but FFmpeg tags are
+              # still at n9.0.x (no n9.1 tag yet). Flip this to "9.1" once an
+              # n9.1 tag appears upstream.
               9) echo "9.0" ;;
               *) echo "$1" ;;
             esac

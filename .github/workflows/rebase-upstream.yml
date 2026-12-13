@@ -43,6 +43,11 @@ jobs:
             echo "Working tree not clean; aborting."
             exit 1
           fi
+          # Compare only the fork's own commits against the common ancestor, so
+          # upstream's newer commits (which add scripts.d/*, variants/*, etc.)
+          # are not misreported as fork-only diffs. Using `git diff upstream/master`
+          # directly lists every path touched by upstream since the fork diverged.
+          BASE="$(git merge-base HEAD upstream/master)"
           # Fork diff vs upstream must be only the known fork-only paths.
           bad=0
           while IFS= read -r f; do
@@ -54,13 +59,15 @@ jobs:
               .github/actions/merge-images-fork/*) ;;
               *) echo "Unexpected fork-only diff path: $f"; bad=1 ;;
             esac
-          done < <(git diff --name-only upstream/master)
+          done < <(git diff --name-only "$BASE"..HEAD)
           if [ "$bad" -ne 0 ]; then
             echo "Fork diff contains unexpected paths; failing."
             exit 1
           fi
-          # Guard: build.yml must be identical to upstream.
-          if ! git diff --exit-code upstream/master -- build.yml >/dev/null 2>&1; then
+          # Guard: build.yml must not be modified by the fork (compare against the
+          # common ancestor, not upstream/master, which may have legitimately
+          # changed build.yml since the fork diverged).
+          if ! git diff --exit-code "$BASE"..HEAD -- build.yml >/dev/null 2>&1; then
             echo "Guard failed: build.yml differs from upstream."
             exit 1
           fi
