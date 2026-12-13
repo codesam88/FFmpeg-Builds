@@ -12,6 +12,14 @@ name: Check upstream FFmpeg releases
 #   all: evaluate in rotation order starting today_pick, dispatch first needing.
 #   explicit 7/8/9: evaluate that major only.
 # At most one build is dispatched per run.
+#
+# Failure backoff (stateless): if the newest failed release-static run is
+# younger than BACKOFF_DAYS and built the same branch, the dispatch is
+# skipped. Prevents retrying a broken build every rotation day and burning
+# runner minutes. Bypass with force=true (debug).
+#
+# Dispatch is fire-and-forget: no `gh run watch` (holding a runner idle for
+# a 1-2h build). Serialism is already guaranteed by one-dispatch-per-day.
 
 on:
   schedule:
@@ -188,6 +196,57 @@ jobs:
             echo "${major}|${latest_tag}|${release_exists}|${build}|${reason}|${wd}" >> "$results_file"
           done
 
+          if [ -z "$chosen_major" ]; then
+            echo "Idle: no major needs rebuild (today's pick was ${today_pick})."
+            exit 0
+          fi
+
+          build_branch="$(build_branch_for "$chosen_major")"
+
+          # Failure backoff (stateless): skip if the newest failed
+          # release-static run is younger than BACKOFF_DAYS and built this
+          # branch. Bypass with force=true (debug).
+          BACKOFF_DAYS=3
+          if [ "${FORCE}" != "true" ]; then
+            runs_json="$(gh run list --repo "$REPO" --workflow release-static.yml --limit 20 --json databaseId,conclusion,createdAt 2>/dev/null || echo '[]')"
+            fail_id="$(echo "$runs_json" | BACKOFF_DAYS="$BACKOFF_DAYS" python3 -c '
+            import json,os,sys,datetime
+            days=int(os.environ.get("BACKOFF_DAYS","3"))
+            try:
+                runs=json.load(sys.stdin)
+            except Exception:
+                print("")
+                sys.exit()
+            fails=[r for r in runs if r.get("conclusion")=="failure" and r.get("createdAt")]
+            if not fails:
+                print("")
+                sys.exit()
+            fails.sort(key=lambda r:r["createdAt"])
+            newest=fails[-1]
+            try:
+                ts=datetime.datetime.strptime(newest["createdAt"],"%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+                age=(datetime.datetime.now(datetime.timezone.utc)-ts).total_seconds()
+            except Exception:
+                age=0
+            print(str(newest.get("databaseId","")) if age < days*86400 else "")
+            ')"
+            if [ -n "$fail_id" ]; then
+              # Extract branches from matrix job names like
+              # "Build target-variant image (linux64, 9.0)".
+              fail_branches="$(gh run view "$fail_id" --repo "$REPO" --json jobs --jq '.jobs[].name' 2>/dev/null | grep -oE '\([a-z0-9]+, [0-9.]+\)' | sed -n 's/.*, \([0-9.]*\))$/\1/p' | sort -u || true)"
+              if [ -z "$fail_branches" ]; then
+                # Jobs unreadable: fail safe, assume same branch.
+                echo "Backoff: newest failed build ${fail_id} is < ${BACKOFF_DAYS}d old (jobs unreadable); skipping dispatch of ${chosen_tag}."
+                exit 0
+              elif echo "$fail_branches" | grep -qx "$build_branch"; then
+                echo "Backoff: branch ${build_branch} last failed in run ${fail_id} (< ${BACKOFF_DAYS}d ago); skipping dispatch of ${chosen_tag}."
+                exit 0
+              else
+                echo "Backoff: newest failure (run ${fail_id}) built other branches; proceeding."
+              fi
+            fi
+          fi
+
           # Dry run: print plan table and exit without dispatch.
           if [ "${DRY_RUN}" = "true" ]; then
             echo ""
@@ -204,14 +263,13 @@ jobs:
             fi
             exit 0
           fi
-
-          if [ -z "$chosen_major" ]; then
-            echo "Idle: no major needs rebuild (today's pick was ${today_pick})."
-            exit 0
-          fi
-
-          build_branch="$(build_branch_for "$chosen_major")"
           echo "Triggering release-static.yml for major ${chosen_major} (branch label ${build_branch}, tag ${chosen_tag}) reason=${chosen_reason}..."
+          # Fire-and-forget: capture the newest pre-dispatch run id so the
+          # post-dispatch lookup cannot grab a stale run (old --limit 1 race),
+          # then report the new run URL instead of watching it (watching held
+          # a runner idle for the whole 1-2h build).
+          before_id="$(gh run list --repo "$REPO" --workflow release-static.yml --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)"
+          before_id="${before_id:-0}"
           gh workflow run release-static.yml \
             --repo "$REPO" --ref master \
             -f "ffmpeg_branch=${build_branch}" \
@@ -219,14 +277,17 @@ jobs:
             -f "force=${FORCE}" \
             -f "doRelease=true"
 
-          # Wait for the triggered run to finish to keep builds serial.
           run_id=""
-          for _ in $(seq 1 30); do
-            run_id="$(gh run list --repo "$REPO" --workflow release-static.yml --limit 1 --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)"
-            [ -n "$run_id" ] && break
+          for _ in $(seq 1 12); do
             sleep 5
+            run_id="$(gh run list --repo "$REPO" --workflow release-static.yml --limit 10 --json databaseId,createdAt --jq --argjson b "$before_id" '[.[] | select(.databaseId != $b)] | max_by(.createdAt) | .databaseId' 2>/dev/null || true)"
+            if [ -n "$run_id" ] && [ "$run_id" != "null" ]; then
+              break
+            fi
+            run_id=""
           done
           if [ -n "$run_id" ]; then
-            echo "Watching run $run_id"
-            gh run watch "$run_id" --repo "$REPO" --exit-status || echo "Build run did not succeed."
+            echo "Dispatched run: https://github.com/${REPO}/actions/runs/${run_id}"
+          else
+            echo "Dispatch requested; new run not yet visible in the API."
           fi
